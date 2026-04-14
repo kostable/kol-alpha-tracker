@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { fetchRecentTransactions, fetchParsedTransaction, parseTransaction } from '@/lib/helius';
+import { fetchRecentTransactions, fetchParsedTransaction, parseTransaction, fetchTokenMeta } from '@/lib/helius';
 import type { ActivityEntry, TrackedWallet } from '@/lib/types';
 
 export function useActivityFeed(apiKey: string) {
@@ -27,6 +27,14 @@ export function useActivityFeed(apiKey: string) {
                 const entry = parseTransaction(tx, wallet.address, wallet.label, portfolioUsd);
                 if (entry && !seenSignaturesRef.current.has(entry.signature)) {
                   seenSignaturesRef.current.add(entry.signature);
+                  if (
+                    entry.tokenMint &&
+                    (entry.tokenName === 'Unknown' || entry.tokenSymbol === '???')
+                  ) {
+                    const meta = await fetchTokenMeta(entry.tokenMint, apiKey);
+                    if (meta.name !== 'Unknown') entry.tokenName = meta.name;
+                    if (meta.symbol !== '???') entry.tokenSymbol = meta.symbol;
+                  }
                   allEntries.push(entry);
                 }
               }
@@ -67,6 +75,16 @@ export function useActivityFeed(apiKey: string) {
 
         const entry = parseTransaction(parsed, walletAddress, walletLabel, portfolioUsd);
         if (!entry) return null;
+
+        // Resolve missing token metadata from DAS API
+        if (
+          entry.tokenMint &&
+          (entry.tokenName === 'Unknown' || entry.tokenSymbol === '???')
+        ) {
+          const meta = await fetchTokenMeta(entry.tokenMint, apiKey);
+          if (meta.name !== 'Unknown') entry.tokenName = meta.name;
+          if (meta.symbol !== '???') entry.tokenSymbol = meta.symbol;
+        }
 
         setActivities((prev) => {
           const updated = [entry, ...prev];

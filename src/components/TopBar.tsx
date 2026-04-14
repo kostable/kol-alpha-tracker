@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, RefreshCw, Wifi, WifiOff, Radio, Settings } from 'lucide-react';
+import { Eye, EyeOff, Pause, Play, RefreshCw, Wifi, WifiOff, Radio, Settings } from 'lucide-react';
 import type { ConnectionStatus } from '@/lib/types';
 
 interface TopBarProps {
@@ -8,6 +8,8 @@ interface TopBarProps {
   connectionStatus: ConnectionStatus;
   onRefreshBalances: () => void;
   balancesLoading: boolean;
+  feedPaused: boolean;
+  onTogglePause: () => void;
   lastUpdated: number | null;
   audioEnabled: boolean;
   onToggleAudio: () => void;
@@ -21,6 +23,8 @@ export default function TopBar({
   connectionStatus,
   onRefreshBalances,
   balancesLoading,
+  feedPaused,
+  onTogglePause,
   lastUpdated,
   audioEnabled,
   onToggleAudio,
@@ -112,6 +116,19 @@ export default function TopBar({
       >
         <RefreshCw className={`w-3 h-3 ${balancesLoading ? 'animate-spin' : ''}`} />
         <span className="hidden sm:inline">Refresh</span>
+      </button>
+
+      {/* Pause/Resume Feed Button */}
+      <button
+        onClick={onTogglePause}
+        className={`flex items-center gap-1 px-2 py-1 rounded-md surface-2 border text-[11px] font-mono transition-all ${
+          feedPaused
+            ? 'border-warning/50 text-warning hover:border-warning'
+            : 'border-border text-muted-foreground hover:text-foreground hover:border-primary/30'
+        }`}
+      >
+        {feedPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+        <span className="hidden sm:inline">{feedPaused ? 'Resume' : 'Pause'}</span>
       </button>
 
       {/* Settings Toggle */}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import TopBar from '@/components/TopBar';
 import WatchlistSidebar from '@/components/WatchlistSidebar';
 import ConvergencePanel from '@/components/ConvergencePanel';
@@ -18,6 +18,8 @@ const Index = () => {
     'kol-conv-window',
     DEFAULT_CONVERGENCE_WINDOW_HOURS
   );
+
+  const [feedPaused, setFeedPaused] = useState(false);
 
   const { wallets, addWallet, removeWallet } = useWatchlist();
 
@@ -42,12 +44,13 @@ const Index = () => {
   // Handle new transaction from WebSocket
   const handleWebSocketTransaction = useCallback(
     (signature: string, mentionedAddress: string) => {
+      if (feedPaused) return;
       const wallet = wallets.find((w) => w.address === mentionedAddress);
       if (!wallet) return;
       const portfolioUsd = getPortfolioUsd(mentionedAddress);
       processNewTransaction(signature, mentionedAddress, wallet.label, portfolioUsd);
     },
-    [wallets, getPortfolioUsd, processNewTransaction]
+    [wallets, getPortfolioUsd, processNewTransaction, feedPaused]
   );
 
   const { status: connectionStatus } = useHeliusWebSocket({
@@ -77,6 +80,8 @@ const Index = () => {
         connectionStatus={connectionStatus}
         onRefreshBalances={() => refreshAll(true)}
         balancesLoading={balancesLoading}
+        feedPaused={feedPaused}
+        onTogglePause={() => setFeedPaused(!feedPaused)}
         lastUpdated={lastUpdated}
         audioEnabled={audioEnabled}
         onToggleAudio={() => setAudioEnabled(!audioEnabled)}
