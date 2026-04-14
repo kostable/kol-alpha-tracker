@@ -107,9 +107,15 @@ export function parseTransaction(
   const type = tx.type ?? '';
   const desc = tx.description ?? '';
 
-  // Try to extract swap info from tokenTransfers and nativeTransfers
+  // Try to extract swap info from tokenTransfers and accountData
   const tokenTransfers: any[] = tx.tokenTransfers ?? [];
-  const nativeTransfers: any[] = tx.nativeTransfers ?? [];
+  const swapEvent = tx.events?.swap ?? null;
+
+  // Net SOL balance change for the wallet (from accountData — always present, covers
+  // native transfers, wSOL unwraps, Pump.fun payouts, etc.)
+  const accountChanges: any[] = tx.accountData ?? [];
+  const walletAccount = accountChanges.find((a: any) => a.account === walletAddress);
+  const nativeBalanceChange: number = Number(walletAccount?.nativeBalanceChange ?? 0);
 
   // Look for SWAP type transactions
   if (type === 'SWAP' || type === 'TOKEN_MINT' || tokenTransfers.length > 0) {
@@ -118,14 +124,6 @@ export function parseTransaction(
       (t: any) => t.fromUserAccount === walletAddress
     );
     const received = tokenTransfers.filter(
-      (t: any) => t.toUserAccount === walletAddress
-    );
-
-    // Also check native SOL transfers
-    const solSent = nativeTransfers.filter(
-      (t: any) => t.fromUserAccount === walletAddress
-    );
-    const solReceived = nativeTransfers.filter(
       (t: any) => t.toUserAccount === walletAddress
     );
 
@@ -143,14 +141,17 @@ export function parseTransaction(
     if (receivedInteresting.length > 0) {
       const token = receivedInteresting[0];
       const amountRaw = token.tokenAmount ?? 0;
-      // Estimate USD from what was sent (stablecoins + wSOL token transfers + native SOL)
-      const usdSent = sent.reduce((s: number, t: any) => {
+      // Estimate USD from what was sent: stablecoins/wSOL token transfers + net SOL spent
+      const usdFromTokens = sent.reduce((s: number, t: any) => {
         if (isStable(t.mint)) return s + (t.tokenAmount ?? 0);
         if (t.mint === SOL_MINT) return s + (t.tokenAmount ?? 0) * cachedSolPrice;
         return s;
-      }, 0) + solSent.reduce((s: number, t: any) => s + (t.amount ?? 0) / 1e9 * cachedSolPrice, 0);
+      }, 0);
+      // Wallet's SOL balance decreased → spent SOL (negative change = SOL sent)
+      const solSpentUsd = nativeBalanceChange < 0 ? Math.abs(nativeBalanceChange) / 1e9 * cachedSolPrice : 0;
+      const usdSent = usdFromTokens > 0 ? usdFromTokens : solSpentUsd;
 
-      const amountUsd = usdSent > 0 ? usdSent : 0;
+      const amountUsd = usdSent > 0 ? usdSent : usdFromSwapEvent(swapEvent, 'input');
       const conviction = portfolioUsd > 0 ? (amountUsd / portfolioUsd) * 100 : 0;
 
       return {
@@ -169,17 +170,20 @@ export function parseTransaction(
       };
     }
 
-        if (sentInteresting.length > 0) {
+    if (sentInteresting.length > 0) {
       const token = sentInteresting[0];
       const amountRaw = token.tokenAmount ?? 0;
-      // Estimate USD from what was received (stablecoins + wSOL token transfers + native SOL)
-      const usdReceived = received.reduce((s: number, t: any) => {
+      // Estimate USD from what was received: stablecoins/wSOL token transfers + net SOL received
+      const usdFromTokens = received.reduce((s: number, t: any) => {
         if (isStable(t.mint)) return s + (t.tokenAmount ?? 0);
         if (t.mint === SOL_MINT) return s + (t.tokenAmount ?? 0) * cachedSolPrice;
         return s;
-      }, 0) + solReceived.reduce((s: number, t: any) => s + (t.amount ?? 0) / 1e9 * cachedSolPrice, 0);
+      }, 0);
+      // Wallet's SOL balance increased → received SOL (positive change = SOL received)
+      const solReceivedUsd = nativeBalanceChange > 0 ? nativeBalanceChange / 1e9 * cachedSolPrice : 0;
+      const usdReceived = usdFromTokens > 0 ? usdFromTokens : solReceivedUsd;
 
-      const amountUsd = usdReceived > 0 ? usdReceived : 0;
+      const amountUsd = usdReceived > 0 ? usdReceived : usdFromSwapEvent(swapEvent, 'output');
       const conviction = portfolioUsd > 0 ? (amountUsd / portfolioUsd) * 100 : 0;
 
       return {
@@ -238,6 +242,39 @@ export async function fetchTokenMeta(
     // fall through
   }
   return { name: 'Unknown', symbol: '???' };
+}
+
+// Extract USD value from Helius swap event for the "payment" side of a trade
+function usdFromSwapEvent(
+  swapEvent: any,
+  side: 'input' | 'output'
+): number {
+  if (!swapEvent) return 0;
+
+  let usd = 0;
+
+  // Check native SOL (lamports)
+  const nativeField = side === 'input' ? swapEvent.nativeInput : swapEvent.nativeOutput;
+  if (nativeField?.amount) {
+    usd += (Number(nativeField.amount) / 1e9) * cachedSolPrice;
+  }
+
+  // Check token inputs/outputs
+  const tokenField: any[] = side === 'input' ? (swapEvent.tokenInputs ?? []) : (swapEvent.tokenOutputs ?? []);
+  for (const t of tokenField) {
+    const mint = t.mint ?? t.rawTokenAmount?.mint ?? '';
+    const raw = Number(t.rawTokenAmount?.tokenAmount ?? 0);
+    const decimals = Number(t.rawTokenAmount?.decimals ?? 0);
+    const amount = decimals > 0 ? raw / Math.pow(10, decimals) : raw;
+
+    if (isStable(mint)) {
+      usd += amount;
+    } else if (mint === SOL_MINT) {
+      usd += amount * cachedSolPrice;
+    }
+  }
+
+  return usd;
 }
 
 function isStable(mint: string): boolean {

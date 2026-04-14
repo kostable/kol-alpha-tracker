@@ -113,18 +113,22 @@ function ActivityRow({ entry }: { entry: ActivityEntry }) {
 
   return (
     <div className="flex items-center gap-3 px-3 py-2 rounded-md hover:surface-2 transition-colors fade-in-up group">
-      {/* Action Icon */}
-      <div
-        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+      {/* Action Icon → links to Solscan tx */}
+      <a
+        href={`https://solscan.io/tx/${entry.signature}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 hover:ring-2 hover:ring-primary/30 transition-all ${
           isBuy ? 'bg-primary/15' : 'bg-destructive/15'
         }`}
+        title="View on Solscan"
       >
         {isBuy ? (
           <ArrowDownLeft className="w-3.5 h-3.5 text-buy" />
         ) : (
           <ArrowUpRight className="w-3.5 h-3.5 text-sell" />
         )}
-      </div>
+      </a>
 
       {/* Wallet Label */}
       <div className="w-[70px] shrink-0">
